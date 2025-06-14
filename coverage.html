@@ -1,0 +1,238 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>debounce: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/floatdrop/debounce/debounce.go (94.3%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">// Copyright © 2019 Bjørn Erik Pedersen &lt;bjorn.erik.pedersen@gmail.com&gt;.
+// Copyright © 2025 Vsevolod Strukchinsky &lt;floatdrop@gmail.com&gt;.
+//
+// Use of this source code is governed by an MIT-style
+// license that can be found in the LICENSE file.
+
+// Package debounce provides a debouncer func.
+package debounce
+
+import (
+        "math"
+        "sync"
+        "time"
+)
+
+// Option is a functional option for configuring the debouncer.
+type Option func(*debouncer)
+
+const (
+        NoLimitCalls = math.MaxInt
+        NoLimitWait  = time.Duration(math.MaxInt64)
+)
+
+// WithMaxCalls sets the maximum number of calls before the debounced function is executed.
+// By default, there is no limit.
+func WithMaxCalls(count int) Option <span class="cov8" title="1">{
+        return func(d *debouncer) </span><span class="cov8" title="1">{
+                d.maxCalls = count
+        }</span>
+}
+
+// WithMaxWait sets the maximum wait time before the debounced function is executed.
+// This check happens on the debounced function call, so total maximum wait time
+// will be (limit + after) if the function is called just before MaxWait limit.
+func WithMaxWait(limit time.Duration) Option <span class="cov8" title="1">{
+        return func(d *debouncer) </span><span class="cov8" title="1">{
+                d.maxWait = limit
+        }</span>
+}
+
+// Returns a debounced function. The provided function will be executed
+// after a period of inactivity, or when a maximum number of calls or
+// time threshold is reached, if configured.
+// The debounced function can be invoked with different functions, if needed,
+// the last one will win.
+func New(after time.Duration, options ...Option) func(fn func()) <span class="cov8" title="1">{
+        d := &amp;debouncer{
+                after:     after,
+                startWait: time.Now(),
+                maxWait:   NoLimitWait,
+                maxCalls:  NoLimitCalls,
+        }
+
+        // Creating timer and immediately stop it, so there will be always allocated Timer
+        d.timer = time.AfterFunc(NoLimitWait, func() </span><span class="cov8" title="1">{
+                d.mu.Lock()
+                if d.calls == 0 </span><span class="cov0" title="0">{
+                        d.mu.Unlock()
+                        return // MaxCalls or MaxWait reached, call can be dropped
+                }</span>
+                <span class="cov8" title="1">d.calls = 0
+                d.mu.Unlock()
+
+                d.fn()</span>
+        })
+        <span class="cov8" title="1">d.timer.Stop()
+
+        for _, opt := range options </span><span class="cov8" title="1">{
+                opt(d)
+        }</span>
+
+        <span class="cov8" title="1">return func(fn func()) </span><span class="cov8" title="1">{
+                d.debouncedCall(fn)
+        }</span>
+}
+
+// NewFunc returns a debounced function that always debounces the provided function.
+func NewFunc(fn func(), after time.Duration, options ...Option) func() <span class="cov8" title="1">{
+        debounce := New(after, options...)
+
+        return func() </span><span class="cov8" title="1">{
+                debounce(fn)
+        }</span>
+}
+
+type debouncer struct {
+        mu    sync.Mutex
+        after time.Duration
+        timer *time.Timer
+
+        calls    int
+        maxCalls int
+
+        startWait time.Time
+        maxWait   time.Duration
+
+        // Stores last function to debounce. Will be called after specified duration.
+        fn func()
+}
+
+func (d *debouncer) callLimitReached() bool <span class="cov8" title="1">{
+        return d.maxCalls != NoLimitCalls &amp;&amp; d.calls &gt;= d.maxCalls
+}</span>
+
+func (d *debouncer) timeLimitReached() bool <span class="cov8" title="1">{
+        return d.maxWait != NoLimitWait &amp;&amp; time.Since(d.startWait) &gt;= d.maxWait
+}</span>
+
+func (d *debouncer) debouncedCall(fn func()) <span class="cov8" title="1">{
+        d.mu.Lock()
+        defer d.mu.Unlock()
+
+        // Refreshing function reference, so d.timer will call right function
+        d.fn = fn
+
+        // If this is a first call, store startWait time
+        if d.calls == 0 </span><span class="cov8" title="1">{
+                d.startWait = time.Now()
+        }</span>
+
+        // Counting calls
+        <span class="cov8" title="1">d.calls++
+
+        // If the function has been called more than the limit, or if the wait time
+        // has exceeded the limit, execute the function immediately.
+        if d.callLimitReached() || d.timeLimitReached() </span><span class="cov8" title="1">{
+                d.timer.Stop() // Stop the timer to prevent it from firing later
+                d.calls = 0
+                fn := d.fn
+                go fn() // Execute outside mutex to avoid blocking
+        }</span> else<span class="cov8" title="1"> {
+                // Restarting timer, if limits were ok
+                d.timer.Reset(d.after)
+        }</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
